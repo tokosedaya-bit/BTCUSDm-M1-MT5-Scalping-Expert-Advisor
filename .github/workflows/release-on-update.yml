@@ -1,0 +1,42 @@
+name: Create release for every update
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish update release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create release for this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          short_sha="${GITHUB_SHA::7}"
+          tag="update-${short_sha}"
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+
+          gh release create "$tag" \
+            BTCUSDmM1.mq5 \
+            README.md \
+            LICENSE \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Update ${short_sha}: BTCUSDm M1 / M5" \
+            --notes "Rilis otomatis untuk update BTCUSDm M1 / M5 pada commit ${GITHUB_SHA}. Sumber, dokumentasi, dan lisensi disertakan sebagai aset download." \
+            --latest
