@@ -1,0 +1,4 @@
+# Ignore compiled and runtime files
+*.ex5
+*.log
+*.csv
