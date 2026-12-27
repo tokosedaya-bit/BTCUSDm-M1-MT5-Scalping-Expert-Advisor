@@ -4,234 +4,142 @@
 [![Language](https://img.shields.io/badge/Language-MQL5-orange)](https://www.mql5.com/en/docs)
 [![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
 
-Source code **MQL5** untuk Expert Advisor BTCUSDm yang menggunakan eksekusi pemicu **M1**, pembacaan struktur **M5**, dan konteks arah **M15/H1** pada **MetaTrader 5**. Project ini ditujukan untuk scalping BTCUSDm di chart M1.
+Source code **MQL5** untuk Expert Advisor BTCUSDm dengan eksekusi pemicu **M1**, konteks struktur **M5**, dan konteks arah **M15/H1** pada **MetaTrader 5**. Build ini difokuskan pada kompatibilitas akun mikro dengan pengamanan risiko tetap aktif.
 
-**Instrument:** `BTCUSDm`
+## Ringkasan build
 
-**Platform:** MetaTrader 5 / MQL5
+v5.56 melanjutkan cabang **Hybrid M1 Execution + M5 Structure + M15/H1 Context** dari v5.53. Build ini ditujukan untuk memperbaiki kompatibilitas eksekusi akun mikro tanpa menonaktifkan pengamanan utama.
 
-**Primary timeframe:** M1
+**File EA:** `BTCUSDmM1.mq5`
 
-**Structural timeframe:** M5
+**Simbol sasaran:** `BTCUSDm`
 
-**Context timeframes:** M15 dan H1
+**Chart yang digunakan:** M1
 
-## 1. Ringkasan
+**Arsitektur sinyal:** M1 entry trigger, M5 structural context, M15/H1 directional context.
 
-Source ini mengubah alur entry dari evaluasi utama M5 menjadi **pemicu entry M1**, sambil mempertahankan M5 sebagai pembaca struktur dan M15/H1 sebagai konteks arah. Mesin risiko, proteksi posisi, kalender berita, spread, biaya transaksi, CML M5, SMC, ORB, Telegram, dan jurnal transaksi tetap menjadi bagian EA.
+> Catatan: angka default v5.56 merupakan profil uji yang lebih longgar untuk equity kecil. Angka tersebut bukan jaminan profit atau jaminan setiap sinyal dapat dieksekusi.
 
-EA ditujukan untuk:
+## Perbaikan inti pada v5.56
 
-- Simbol: `BTCUSDm`
-- Chart tempat EA dipasang: **M1**
-- Akun: Standard USD
-- Contract size yang diharapkan: 1.00 BTC per 1.00 lot (tetap divalidasi terhadap spesifikasi broker saat inisialisasi)
+### 1. Tidak menghitung spread dua kali dalam risiko
 
-EA menolak inisialisasi bila simbol, timeframe chart, mata uang akun, atau contract size tidak sesuai.
+Pada v5.53, nilai spread ekuivalen uang ditambahkan ke hasil `OrderCalcProfit(entry → stop)` untuk:
 
-## 2. Arsitektur timeframe
+- estimasi risiko posisi baru;
+- pemeriksaan minimum lot broker;
+- risiko posisi terbuka;
+- risiko pending order;
+- estimasi risiko pada jalur order manual;
+- biaya target bersih pada sebagian pemeriksaan kandidat.
 
-| Timeframe | Peran | Data yang dipakai |
-|---|---|---|
-| M1 | Pemicu dan penjadwalan entry utama | Candle M1 tertutup, ATR/EMA/RSI M1, micro-structure, tick-volume relatif, konfirmasi tick |
-| M5 | Struktur dan fallback | EMA/ATR/ADX M5, arah struktural, pullback/breakout/sweep/retest M5, konteks stop |
-| M15 | Konteks menengah | Skor arah, swing high/low, zona hambatan, ruang target |
-| H1 | Konteks arah besar | Validasi countertrend dan hard-block konflik ekstrem |
-| H4/D1 | Informasi/dashboard | Konteks laporan; bukan trigger utama entry |
+Untuk BUY, kalkulasi memakai harga entry Ask dan stop di bawah pasar. Untuk SELL, kalkulasi memakai harga entry Bid dan stop di atas pasar. Pergerakan dari harga eksekusi ke stop sudah merepresentasikan kerugian harga pada sisi quote tersebut. Karena itu, menambahkan ekuivalen spread sekali lagi pada risiko tunai dapat membebani estimasi secara ganda.
 
-Indikator MTF dibaca dari candle tertutup pada masing-masing timeframe. M1 menjadi pemicu; M5/M15/H1 tidak diganti menjadi M1.
+v5.56 menggunakan:
 
-### Siklus entry M1
+`Risk to hard floor = max(0, -OrderCalcProfit(entry, hardFloor)) + commission + slippage reserve`
 
-1. Saat candle M1 baru terbuka, EA mengambil candle M1 terakhir yang sudah tertutup.
-2. Model M1/M5/M15/H1 diperbarui.
-3. EA memindai BUY dan SELL menggunakan M1 primary engine.
-4. Entry dievaluasi pada jendela awal candle M1 yang baru. Default `InpEntryWindowSec = 50` detik; kode membatasi jendela ke maksimum 59 detik.
-5. Penolakan sementara seperti spread, konfirmasi tick, cooldown, atau slot posisi dapat dicoba ulang sesuai `InpRetryIntervalSec` selama jendela masih aktif.
-6. Setelah evaluasi final, keputusan ditulis ke jurnal M1.
+Spread **tidak dihapus sebagai proteksi**. Spread masih diperiksa melalui:
 
-### Fallback struktural M5
+- batas spread absolut;
+- dynamic spread limit;
+- rasio spread terhadap jarak TP;
+- jarak minimum SL/TP sesuai spesifikasi broker.
 
-Setup M5 tetap dipertahankan. Fallback struktural hanya tersedia ketika candle M5 tertutup baru telah membentuk kesempatan baru. Satu pola M5 tidak dieksekusi ulang pada setiap satu-menit candle selama candle M5 yang sama. Bila pemicu M1 tersedia, pemicu M1 mendapat prioritas.
+Nilai ekuivalen spread tetap dapat ditampilkan sebagai diagnostik, tetapi tidak ditambahkan lagi ke nominal kerugian yang telah dihitung dari entry sampai stop.
 
-## 3. Kelonggaran sinyal M1
+### 2. Risiko posisi terbuka dan pending order
 
-Kelonggaran diterapkan pada **kualitas sinyal**, bukan pada proteksi risiko atau pemeriksaan broker.
+`AccountSymbolOpenRisk()` tetap memeriksa posisi/pending order pada simbol yang sama lintas Magic Number. Untuk setiap eksposur dengan SL yang terukur, v5.56 menggunakan kerugian dari harga entry ke stop ditambah komisi serta cadangan slippage. Tidak ada tambahan spread kedua.
 
-### M1 Primary Engine
+Posisi atau pending order tanpa SL masih dapat memblokir entry jika `InpBlockIfExistingPositionNoSL=true`. Ini merupakan pengaman yang disengaja.
 
-Engine utama mengenali empat kelompok:
+### 3. Profil default akun mikro
 
-- `M1 PULLBACK`: harga kembali ke area EMA cepat M1 dan candle tertutup kembali searah.
-- `M1 BREAKOUT`: close menembus micro-structure M1.
-- `M1 SWEEP`: sweep dan reclaim wick di sekitar low/high beberapa candle M1.
-- `M1 MOMENTUM`: candle searah dengan kemajuan harga relatif terhadap candle sebelumnya.
-
-Setiap tipe tetap mengikuti tombol konfigurasi lama:
-
-- `InpUsePullback`
-- `InpUseBreakout`
-- `InpUseSweep`
-- `InpUseMomentum`
-
-Pemicu M1 menggunakan penilaian kualitas gabungan dari body, lokasi close, kemajuan harga lokal, dan volume relatif. Tidak semua komponen lunak harus lolos sekaligus. Default skor minimal adalah dua komponen kualitas dari empat, dengan arah candle yang jelas dan pemeriksaan anti-chase tetap aktif.
-
-Parameter utama:
-
-| Input | Default | Fungsi |
+| Input | Default v5.56 | Makna |
 |---|---:|---|
-| `InpM1PrimaryEngineEnable` | `true` | Mengaktifkan M1 sebagai pemicu utama |
-| `InpM1PrimaryMinBodyATR` | 0.14 | Ukuran body awal terhadap ATR M1 |
-| `InpM1PrimaryMinCloseLocation` | 0.54 | Kualitas posisi close pada candle |
-| `InpM1PrimaryMinRelativeVolume` | 0.80 | Nilai volume normal sebagai satu unsur skor |
-| `InpM1PrimaryHardMinRelativeVolume` | 0.55 | Volume sangat rendah; masih perlu price action yang kuat |
-| `InpM1PrimaryPullbackATR` | 0.30 | Toleransi sentuh EMA untuk pullback M1 |
-| `InpM1PrimarySweepWickPct` | 0.32 | Proporsi wick untuk sweep M1 |
-| `InpM1PrimaryStructureBars` | 3 | Lookback micro-structure, dibatasi 2–5 candle |
+| `InpLot` | 0.01 | Volume awal yang diminta |
+| `InpMaxPositions` | 4 | Maksimum posisi milik EA ini |
+| `InpTPMinUSD` | 0.40 | Target bersih minimum |
+| `InpMaxRiskUSD` | 5.00 | Plafon risiko nominal per posisi |
+| `InpMaxRiskEquityPct` | 5.00% | Batas risiko per posisi berdasarkan equity |
+| `InpM1TransitionRiskFactor` | 0.85 | Faktor risiko untuk M1 transition |
+| `InpAccountMaxSymbolRiskUSD` | 10.00 | Plafon risiko gabungan simbol |
+| `InpAccountMaxSymbolRiskEquityPct` | 15.00% | Batas risiko gabungan berdasarkan equity |
+| `InpHardFloorMultiplier` | 1.80 | Hard Floor broker terhadap virtual SL |
+| `InpMinRR` | 0.80 | Minimum reward/risk |
 
-Jika data baseline tick-volume belum tersedia, `InpM1VolumeFallbackWhenUnavailable = true` memakai nilai netral untuk penilaian sementara dan menulis `m1_volume_available=0` ke CSV. Nilai netral ini **bukan** klaim volume aktual. Jika data tersedia tetapi sangat rendah, sinyal tetap memerlukan candle/price action yang lebih kuat.
+Rumus batas risiko per posisi:
 
-### Konteks M5
+`position budget = min(InpMaxRiskUSD, equity × InpMaxRiskEquityPct / 100)`
 
-- Bila skor M5 searah entry berada di atas `InpM1MinM5ContextScore` (default -0.15), setup M1 dapat lanjut ke konteks M15/H1.
-- Konflik M5 yang lebih besar tidak otomatis diterima. EA memerlukan validasi `M1 TRANSITION`.
-- M1 transition default membatasi konflik M5 hingga -0.70, meminta M15 sekurang-kurangnya -0.10, H1 sekurang-kurangnya -0.50, ADX M5 di atas hard floor, body M1 minimum 0.18 ATR, aktivitas M1 moderat bila tersedia, serta progres harga.
-- Sedikitnya salah satu dari M15/H1 harus tidak negatif. Bila keduanya berlawanan, transisi ditolak.
-- Transisi yang lolos menggunakan faktor risiko `InpM1TransitionRiskFactor = 0.60`.
+Rumus batas risiko gabungan simbol:
 
-### Konteks M15 dan H1
+`account symbol budget = min(InpAccountMaxSymbolRiskUSD, equity × InpAccountMaxSymbolRiskEquityPct / 100)`
 
-- M15 neutral band default: -0.07.
-- Konflik M15 sampai batas keras -0.25 tetap ditolak.
-- Konflik ringan dapat diterima oleh jalur M1 primary/transition atau melalui dukungan fast-bias dan M5; faktor risiko default 0.80.
-- H1 bukan veto mutlak untuk konflik moderat. M1 structural trigger dapat mengambil kondisi countertrend terbatas dengan konteks M5/M15 yang memadai.
-- H1 dengan skor kontra mencapai hard-block default 0.95 tetap ditolak.
+Setiap posisi baru harus lolos kedua pagar tersebut. Empat posisi merupakan batas jumlah, bukan jaminan empat posisi akan selalu dibuka. Jika risiko gabungan tidak mencukupi, entry berikutnya tetap ditolak.
 
-### ADX dan konfirmasi tick
+**Contoh equity $5:** batas posisi 5% = $0.25 dan batas gabungan 15% = $0.75. Jika risiko aktual satu lot minimum sampai hard floor melebihi $0.25 setelah komisi/slippage, EA tetap menolak. Margin $0.25 hanya menunjukkan kebutuhan margin broker, bukan potensi rugi hingga SL.
 
-- ADX M5 di bawah 8 tetap hard block.
-- ADX 8–12 dapat diterima untuk sinyal M1 yang memiliki kualitas candle/volume memadai; risiko dikurangi dengan `InpLowADXRiskFactor = 0.70`.
-- ADX normal tetap 12.
-- Tick confirmation default 2 detik dan gerak minimum 1 point. Penolakan tick bersifat sementara dan dapat diulang dalam jendela M1.
+### 4. Biaya target dan spread
 
-## 4. Proteksi yang tetap aktif
+Komponen biaya tunai yang dimasukkan ke perhitungan target bersih adalah:
 
-Kelonggaran sinyal tidak menghapus batas keselamatan berikut:
+- komisi round-turn sesuai input;
+- cadangan slippage per posisi.
 
-1. Izin Algo Trading terminal, izin EA, dan izin trading akun.
-2. News filter USD berdampak tinggi beserta pre/post-news cooldown. Jika kalender tidak tersedia dan fail-closed aktif, entry ditahan (kecuali mode Strategy Tester sesuai logika sumber).
-3. Spread maksimum absolut dan dynamic spread intelligence.
-4. Batas biaya transaksi terhadap target dan spread terhadap jarak TP.
-5. Minimum reward/risk bersih (`InpMinRR = 0.80`) serta batas TP bersih minimum/maksimum.
-6. Pemeriksaan spesifikasi simbol, volume step, tick size, stop/freeze level, dan contract size.
-7. Perhitungan risiko menggunakan `OrderCalcProfit()` sampai hard floor.
-8. Pemeriksaan margin menggunakan `OrderCalcMargin()`.
-9. Batas risiko per posisi: maksimum absolut USD dan persentase equity (default 2%, nilai lebih kecil yang berlaku).
-10. Batas risiko gabungan posisi/pending BTCUSDm (default maksimum 3% equity atau USD 10, menggunakan nilai yang lebih kecil).
-11. Virtual SL dan emergency broker hard floor tetap aktif. `InpHardFloorMultiplier` default 1.80.
-12. Posisi asing tanpa SL yang dapat diukur tetap dapat menahan entry sesuai `InpBlockIfExistingPositionNoSL`.
-13. Satu posisi per Magic tetap dijaga melalui `InpMaxPositions`.
-14. Manajemen break-even, trailing, batas umur posisi, dan pemeriksaan progres tetap berjalan.
+Spread tetap menjadi filter pasar terpisah. Dengan cara ini spread tidak dibebankan lagi sebagai biaya tunai kedua setelah entry menggunakan Ask/Bid. `InpMaxCostToTPPct` tetap membatasi biaya tunai eksplisit terhadap target bersih.
 
-Diskon risiko antar-kondisi menggunakan faktor terendah (paling konservatif), bukan mengalikan semua diskon satu per satu. Batas risiko absolut, equity, hard floor, risiko akun, dan margin tetap menjadi pemeriksaan mandiri.
+## Sistem kerja
 
-M1 menggunakan ATR M1 sebagai dasar virtual stop dengan floor volatilitas M5. Setup struktural fallback M5 menggunakan ATR/struktur M5. Broker hard floor tetap 1.80 kali jarak virtual stop.
+1. **M1 signal engine** mencari pullback, breakout, sweep dan momentum dari candle M1 tertutup.
+2. **M5 structural context** menilai arah, volatilitas, struktur dan kondisi breakout/pullback.
+3. **M15/H1 context** menilai arah lebih besar dan membatasi countertrend ekstrem.
+4. **Market filters** memeriksa spread absolut/dinamis, biaya, berita, volume dan zona struktur sesuai setup.
+5. **Risk sizing** menghitung virtual SL dan broker hard floor 1.8×, kemudian meminta `OrderCalcProfit()` menghitung estimasi kerugian pada volume yang akan dikirim.
+6. **Account exposure** menjumlahkan risiko posisi dan pending order BTCUSDm lintas Magic Number.
+7. **Margin check** memeriksa `OrderCalcMargin()` secara terpisah dari risiko SL.
+8. **Order execution** mengirim order setelah semua pemeriksaan lulus.
+9. **Position management** menjalankan virtual SL, broker hard floor, break-even dan trailing sesuai konfigurasi.
+10. **CML/diagnostics** mencatat kandidat, keputusan, transaksi dan status server.
 
-## 5. Pengumpulan data dan pembelajaran
+## Perbedaan margin dan risiko
 
-### M1 recorder
+- **Margin** adalah dana jaminan yang diminta broker agar posisi dapat dibuka.
+- **Risiko posisi** adalah estimasi kerugian dari harga entry hingga level stop yang digunakan EA.
+- **Biaya transaksi** meliputi komisi dan kemungkinan slippage; spread juga dipantau sebagai kondisi pasar.
 
-Default aktif (`InpM1RecorderEnable = true`). Dua file baru ditulis ke folder Files terminal:
+Karena itu, margin 0.25 USD untuk 0.01 lot tidak berarti risiko sampai hard floor juga 0.25 USD. EA hanya boleh menerima entry jika perhitungan kerugian sampai hard floor masih berada di bawah anggaran risiko.
 
-- `..._M1_Hybrid_v553_<login>_<magic>_Market.csv`
-- `..._M1_Hybrid_v553_<login>_<magic>_Decisions.csv`
+## Instalasi
 
-`Market.csv` mencatat candle M1 tertutup, OHLC, tick-volume, bid/ask/spread, ATR/EMA/RSI M1, relative volume dan availability-nya, skor M1/M5/M15/H1, ADX M5, bias, dan status kesiapan model.
+1. Buka MetaTrader 5 → `File` → `Open Data Folder`.
+2. Salin file `.mq5` ke `MQL5/Experts/`.
+3. Buka MetaEditor dan compile.
+4. Pasang EA pada chart `BTCUSDm`, timeframe M1.
+5. Pastikan Algo Trading aktif.
+6. Isi token Telegram baru melalui Inputs jika Telegram digunakan. Jangan menaruh token aktif langsung di source.
+7. Jalankan Strategy Tester pada real ticks dan lanjutkan ke akun demo sebelum real.
 
-`Decisions.csv` mencatat hasil evaluasi, execution stage, arah/setup terpilih, evaluasi BUY/SELL, konteks entry, status/alasan penolakan, spread, bid/ask, lot, risk budget, ATR M1/M5, dan skor M15/H1.
+## Pemeriksaan sebelum live
 
-Kegagalan M1 recorder hanya menghasilkan peringatan log; tidak mematikan trading.
+- Simbol benar-benar `BTCUSDm` dan contract size/volume min/step sesuai spesifikasi akun.
+- Mata uang akun sesuai asumsi konfigurasi (USD). Jika bukan USD, tinjau konversi dan tampilan nilai.
+- `InpMaxRiskEquityPct`, `InpAccountMaxSymbolRiskEquityPct`, `InpMaxRiskUSD`, serta batas nominal gabungan dipahami.
+- Posisi lain pada BTCUSDm memiliki SL terukur jika `InpBlockIfExistingPositionNoSL=true`.
+- Spread berada di bawah absolute/dynamic cap dan spread-to-TP limit.
+- CML/CSV dapat ditulis atau opsi fail-closed disetel sesuai kebutuhan.
+- Hard Floor broker dan virtual SL benar-benar terpasang/terpulihkan setelah order.
 
-### CML M5
+## Catatan risiko akun mikro
 
-CML asli tetap bekerja pada candle M5 untuk market bars, kandidat struktural, shadow outcomes, dan pembelajaran konservatif. Outcome shadow tetap dinilai dari OHLC M5; sampel ambigu (TP dan SL tersentuh pada candle yang sama) tidak dipaksa menjadi win/loss.
+Profil default 5% per posisi dan 15% risiko gabungan tergolong agresif. Pada equity $5, anggaran nominalnya kecil; bila jarak hard floor, biaya dan slippage membutuhkan risiko lebih tinggi, EA akan tetap menolak. Jangan menaikkan persentase atau menonaktifkan hard floor semata-mata untuk memaksa order.
 
-Statistik shadow M5 **tidak digunakan untuk mengubah risiko setup M1**, karena horizon sampel M5 bukan horizon hasil M1. M1 dicatat terpisah melalui Market/Decisions CSV dan Trade Journal aktual. Ini menjaga statistik dua timeframe tidak tercampur.
+Saya bukan penasihat keuangan. Selalu uji di Strategy Tester dan demo, terutama untuk memastikan estimasi `OrderCalcProfit()` cocok dengan kontrak BTCUSDm pada server broker yang digunakan.
 
-Prefix CML dan namespace terminal Global Variables dipisahkan ke `v553` agar tidak tercampur dengan v5.50/v5.51/v5.52 sebelumnya.
+## Batas verifikasi build
 
-### Trade Journal
-
-Trade Journal tetap mencatat deal yang benar-benar terjadi, termasuk setup `M1 PULLBACK`, `M1 BREAKOUT`, `M1 SWEEP`, `M1 MOMENTUM`, setup struktural M5, dan transaksi manual sesuai opsi jurnal.
-
-## 6. File output dan lokasi data
-
-Default lokasi:
-
-`MT5 → File → Open Data Folder → MQL5 → Files`
-
-Jika `InpM1RecorderUseCommonFiles = true`, M1 CSV disimpan pada Terminal Common Files. Lokasi CML M5 dikendalikan secara terpisah oleh `InpCML_UseCommonFiles`.
-
-Jangan mengedit atau menghapus CSV saat EA sedang menulis. Hentikan EA terlebih dahulu sebelum mengarsipkan file.
-
-## 7. Pemasangan
-
-1. Buka MT5 dan pilih akun Standard USD yang sesuai.
-2. Buka chart `BTCUSDm` dan ubah timeframe ke M1.
-3. Salin file `.mq5` ke `MQL5/Experts`.
-4. Buka MetaEditor, buka file, lalu tekan F7 untuk compile.
-5. Pastikan tidak ada error compile. Periksa warning secara manual.
-6. Kembali ke MT5, Navigator → Expert Advisors → Refresh, lalu pasang EA pada chart `BTCUSDm M1`.
-7. Aktifkan Algo Trading. Periksa tab Experts dan Journal.
-8. Untuk Telegram, masukkan token bot baru dan Chat ID pada Inputs. Token dibiarkan kosong di source; jangan memasukkan token lama yang pernah dibagikan.
-9. Pastikan file M1 Market/Decisions dan CML M5 dibuat di folder Files.
-
-## 8. Konfigurasi awal yang disarankan untuk pengujian
-
-Gunakan default terlebih dahulu. Hindari menyesuaikan banyak input sekaligus.
-
-| Input | Default awal |
-|---|---:|
-| `InpLot` | 0.01 |
-| `InpEntryWindowSec` | 50 |
-| `InpCooldownSec` | 15 |
-| `InpRetryIntervalSec` | 2 |
-| `InpHardMinADX` / `InpMinADX` | 8 / 12 |
-| `InpM15NeutralBand` | 0.07 |
-| `InpMaxM15CounterScore` | 0.25 |
-| `InpM1MinM5ContextScore` | -0.15 |
-| `InpM1TransitionMaxM5CounterScore` | 0.70 |
-| `InpM1TransitionRiskFactor` | 0.60 |
-| `InpHardFloorMultiplier` | 1.80 |
-| `InpMaxRiskEquityPct` | 2.00% |
-| `InpAccountMaxSymbolRiskEquityPct` | 3.00% |
-| `InpAccountMaxSymbolRiskUSD` | 10.00 |
-
-Nilai ini merupakan titik awal pengujian, bukan parameter yang sudah dioptimalkan atau jaminan profit.
-
-## 9. Pengujian sebelum akun real
-
-1. Compile di MetaEditor.
-2. Strategy Tester: simbol BTCUSDm, timeframe M1, model **Every tick based on real ticks** bila data tersedia.
-3. Masukkan spread, komisi, swap, dan kondisi akun yang sesuai broker.
-4. Bandingkan periode data yang sama dengan versi full M5 sebelumnya. Ukur jumlah trade, win rate, profit factor, net setelah biaya, expectancy, drawdown, average win/loss, slippage, dan jumlah penolakan per alasan.
-5. Periksa M1 Decisions CSV untuk memastikan entry tidak terlalu sering tertahan oleh MTF, volume, tick, spread, risk, atau margin.
-6. Uji di akun demo/forward test sebelum dipertimbangkan untuk akun real.
-
-## 10. Batasan yang harus dipahami
-
-- Source belum dikompilasi oleh MetaEditor pada lingkungan pembuat file ini. Pemeriksaan yang dilakukan adalah pemeriksaan statis; hasil compile wajib diverifikasi di MetaEditor.
-- Strategy Tester tidak selalu menyediakan kalender berita live, DOM/L2, atau semua feed microstructure yang tersedia pada akun real. Bagian yang tidak tersedia akan mengikuti fallback/status sumber.
-- Tick-volume adalah aktivitas tick dari feed broker, bukan volume perdagangan spot BTC global.
-- M1/M5/M15/H1 menggunakan candle tertutup sehingga sinyal baru diproses setelah close; ini mengurangi perubahan sinyal intrabar tetapi dapat menambah keterlambatan.
-- M1 recorder mencatat kondisi pasar dan keputusan. Outcome aktual dibaca dari Trade Journal; CML shadow tetap memakai horizon M5 dan tidak dicampur dengan hasil M1.
-- Tidak ada jaminan bahwa timeframe M1 akan lebih profit atau selalu menghasilkan lebih banyak entry. Frekuensi dan hasil harus dibuktikan dari pengujian.
-- Hard floor broker adalah proteksi darurat. Virtual SL memerlukan terminal/VPS aktif agar manajemen utama tetap berjalan.
-
----
-
-Symbol: BTCUSDm
-Required chart timeframe: M1
+Source telah diperiksa secara statis setelah perubahan. File belum dikompilasi dengan MetaEditor dan belum menjalani Strategy Tester pada terminal broker. Karena itu, belum ada klaim bahwa build bebas error kompilasi atau telah terbukti profitable.
 
 ---
 

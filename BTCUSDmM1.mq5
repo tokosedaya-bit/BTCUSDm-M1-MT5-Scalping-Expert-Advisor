@@ -1,5 +1,5 @@
 #property strict
-#property description "BTCUSDm M1 scalping Expert Advisor for MetaTrader 5: M1 execution with M5 structure, M15/H1 context, adaptive signal quality, risk protection and market diagnostics"
+#property description "BTCUSDm M1 scalping Expert Advisor for MetaTrader 5: hybrid micro-account execution with M5 structure and M15/H1 context"
 
 #include <Trade/Trade.mqh>
 #include <Canvas\Canvas.mqh>
@@ -15,13 +15,13 @@ input bool   InpAllowReal        = true;    // Akun DEMO dan REAL diizinkan; kon
 input long   InpMagic            = 7584705; // Magic number unik untuk EA BTCUSDm Standard
 input double InpLot              = 0.01;    // Standard lot; contract size divalidasi dari server (BTCUSDm = 1 BTC/lot)
 input int    InpDeviation        = 100;     // Deviasi (points)
-input int    InpMaxPositions     = 1;       // Maksimal posisi terbuka bersamaan; bukan kuota harian
+input int    InpMaxPositions     = 4;       // Maksimal posisi EA terbuka bersamaan; default 4 layer, tetap tunduk pada risiko akun
 
 input group "=== TARGET DAN RISIKO (USD - AKUN STANDARD) ==="
-input double InpTPMinUSD         = 0.80;    // Target bersih minimum USD untuk setiap entry
+input double InpTPMinUSD         = 0.40;    // Target bersih minimum USD untuk setiap entry; diselaraskan dengan baseline scalping
 input double InpTPMaxUSD         = 3.00;    // Batas target bersih USD
 input double InpMaxRiskUSD       = 5.00;    // Batas absolut risiko per posisi USD; tetap dibatasi persentase equity
-input double InpMaxRiskEquityPct = 2.00;  // Batas risiko per posisi sebagai % equity; 0=nonaktif (default 2%)
+input double InpMaxRiskEquityPct = 5.00;  // Batas risiko per posisi sebagai % equity; 0=nonaktif (default 5%, profil mikro)
 input double InpMinRR            = 0.80;    // Minimum reward/risk bersih
 input double InpTargetObstacleBufferATR = 0.10; // Buffer target sebelum swing M15; target boleh dipendekkan jika syarat net/RR tetap terpenuhi
 input double InpSLATR            = 1.30;    // SL virtual berbasis ATR M5
@@ -44,9 +44,9 @@ input int    InpSpreadLookbackMin         = 60;    // Jendela baseline spread (m
 input int    InpSpreadSampleSec           = 5;     // Ambil satu sampel spread tiap N detik
 input int    InpSpreadWarmupSamples       = 24;    // Jumlah sampel minimum sebelum median dipakai
 input double InpMaxSpreadVsMedian         = 2.00;  // Spread maksimum relatif median rolling pada hari biasa
-input bool   InpWeekendModeEnable         = false; // LEGACY v5.53: hari hanya label informasi
-input double InpWeekendRiskFactor         = 1.00;  // LEGACY v5.53: tidak mengalikan risiko berdasarkan hari
-input double InpWeekendMaxSpreadVsMedian  = 2.00;  // LEGACY v5.53: gunakan baseline spread aktual 24/7
+input bool   InpWeekendModeEnable         = false; // LEGACY v5.56: hari hanya label informasi
+input double InpWeekendRiskFactor         = 1.00;  // LEGACY v5.56: tidak mengalikan risiko berdasarkan hari
+input double InpWeekendMaxSpreadVsMedian  = 2.00;  // LEGACY v5.56: gunakan baseline spread aktual 24/7
 input bool   InpEvaluateOppositeDirection = true;  // Bila arah pertama gagal, evaluasi arah lawan secara independen
 input int    InpMinBias          = 10;      // Lebih fleksibel; multi-timeframe tetap dihitung
 input double InpRSIMax           = 88.0;    // RSI ekstrem tetap diperiksa, tetapi tidak terlalu cepat memveto momentum
@@ -140,7 +140,7 @@ input double InpM1TransitionMinH1AlignedScore   = -0.50; // H1 menjadi pagar kon
 input double InpM1TransitionMinADX             = 8.0;   // ADX M5 di atas hard floor cukup untuk transisi yang terkonfirmasi
 input double InpM1TransitionMinBodyATR         = 0.18;  // Body candle M1 minimum untuk transisi
 input double InpM1TransitionMinRelativeVolume  = 0.75;  // Aktivitas M1 moderat cukup; volume tetap menjadi penilaian kualitas
-input double InpM1TransitionRiskFactor        = 0.60;  // Risiko transisi dibatasi 60% dari budget normal
+input double InpM1TransitionRiskFactor        = 0.85;  // Risiko transisi dibatasi 85% dari budget normal
 
 input group "=== M1 PRIMARY EXECUTION ENGINE ==="
 input bool   InpM1PrimaryEngineEnable          = true;  // M1 menjadi pemicu entry utama; M5 tetap menjadi konteks struktural
@@ -154,13 +154,13 @@ input int    InpM1PrimaryStructureBars         = 3;     // Lookback micro-struct
 input bool   InpM1VolumeFallbackWhenUnavailable= true;  // History volume belum siap: gunakan nilai netral dan catat kondisi
 input bool   InpM1RecorderEnable               = true;  // Simpan candle M1 dan keputusan entry terpisah dari CML M5
 input bool   InpM1RecorderUseCommonFiles       = false; // false=MQL5/Files; true=Terminal/Common/Files
-input string InpM1RecorderFilePrefix           = "BTCUSDm_M1_Hybrid_v553";
+input string InpM1RecorderFilePrefix           = "BTCUSDm_M1_Hybrid_v556";
 
 input group "=== PROTEKSI RISIKO LINTAS MAGIC / AKUN ==="
 input int    InpAccountMaxSymbolPositions  = 0;     // 0=tanpa batas jumlah posisi lintas Magic; risiko gabungan akun tetap wajib lolos
 input bool   InpCountPendingOrdersForSymbolCap = true; // Pending order BTCUSDm juga memakai slot risiko
 input double InpAccountMaxSymbolRiskUSD    = 10.0;  // Batas absolut risiko terbuka gabungan BTCUSDm dalam USD; 0=nonaktif
-input double InpAccountMaxSymbolRiskEquityPct = 3.00; // Batas risiko terbuka gabungan sebagai % equity; 0=nonaktif
+input double InpAccountMaxSymbolRiskEquityPct = 15.00; // Batas risiko terbuka gabungan sebagai % equity; 0=nonaktif (default 15%)
 input bool   InpBlockIfExistingPositionNoSL = true; // Blokir bila posisi ATAU pending order BTCUSDm lain tidak punya SL terukur
 
 input group "=== STEALTH VIRTUAL STOP LOSS ==="
@@ -178,7 +178,7 @@ input int    InpSpikeWaitSec     = 120;      // Batas menunggu pullback (detik)
 
 input group "=== WAKTU DAN BERITA ==="
 input int    InpTzOffset         = 7;       // Zona waktu Anda (WIB = 7)
-input string InpBlockHours       = "";      // LEGACY v5.53: tidak membatasi entry; market berjalan 24/7
+input string InpBlockHours       = "";      // LEGACY v5.56: tidak membatasi entry; market berjalan 24/7
 input bool   InpNewsFilter       = true;    // Filter kalender ekonomi MT5
 input string InpNewsCurrency     = "USD";   // Mata uang yang difilter (BTCUSDm: USD)
 input int    InpNewsBeforeMin    = 30;      // Blok entry beberapa menit sebelum berita
@@ -191,7 +191,7 @@ input int    InpNewsPostCooldownSec = 300;    // Cooldown ekstra setelah jendela
 input bool   InpBlockMajorUSDNewsDay = false; // Opsional: blokir seharian saat CPI/NFP/FOMC high-impact
 
 input group "=== SESSION LABEL (INFORMATIONAL ONLY - 24/7) ==="
-input bool   InpSessionFilterEnable = false;  // LEGACY v5.53: diabaikan; tidak ada pembatasan sesi/jam/hari
+input bool   InpSessionFilterEnable = false;  // LEGACY v5.56: diabaikan; tidak ada pembatasan sesi/jam/hari
 input int    InpSessionStartHourWIB = 14;     // LEGACY: hanya tersimpan untuk kompatibilitas set lama
 input int    InpSessionEndHourWIB   = 20;     // LEGACY: hanya tersimpan untuk kompatibilitas set lama
 
@@ -204,9 +204,9 @@ input int    InpPanelX           = 8;       // Jarak dari sisi kiri chart
 input int    InpPanelY           = 18;      // Jarak dari sisi atas chart
 
 input group "=== JAM PASAR KRIPTO / JEDA BROKER ==="
-input int    InpStopBeforeCloseMin = 10;  // LEGACY v5.53: tidak dipakai untuk membatasi entry 24/7
-input int    InpCloseBeforeBreakMin = 5;  // LEGACY v5.53: tidak menutup posisi berdasarkan jam sesi broker
-input int    InpWaitAfterOpenMin = 5;    // LEGACY v5.53: tidak ada cooldown pembukaan sesi
+input int    InpStopBeforeCloseMin = 10;  // LEGACY v5.56: tidak dipakai untuk membatasi entry 24/7
+input int    InpCloseBeforeBreakMin = 5;  // LEGACY v5.56: tidak menutup posisi berdasarkan jam sesi broker
+input int    InpWaitAfterOpenMin = 5;    // LEGACY v5.56: tidak ada cooldown pembukaan sesi
 input bool   InpCloseOnNews      = true;  // Tutup posisi saat masuk jeda berita
 
 input group "=== EVALUASI ==="
@@ -232,7 +232,7 @@ input bool   InpCML_UseCommonFiles         = false;  // false: MQL5/Files termin
 input bool   InpCML_FlushEachRecord         = true;   // Flush CSV setelah setiap record untuk mengurangi kehilangan data
 input bool   InpCML_BlockTradingOnStorageError = false; // OFF: recorder gagal tidak mematikan mesin trading; audit tetap memberi peringatan
 input bool   InpCML_TelegramOutcomeNotice   = false;  // Notifikasi setiap outcome (OFF agar Telegram tidak spam)
-input string InpCML_FilePrefix              = "BTCUSDm_CML_v553"; // Prefix data hybrid v5.53 terpisah dari versi sebelumnya
+input string InpCML_FilePrefix              = "BTCUSDm_CML_v556"; // Prefix data hybrid v5.56 terpisah dari versi sebelumnya
 
 input group "=== TELEGRAM ==="
 input bool   InpTgEnable         = true;
@@ -440,7 +440,7 @@ int      g_journalLosses = 0;
 int      g_journalBreakeven = 0;
 double   g_journalAccumulatedNet = 0.0;
 
-// Continuous Market Learning v5.53: 24/7 market recorder + candidate shadow outcomes + post-evaluation execution audit.
+// Continuous Market Learning v5.56: 24/7 market recorder + candidate shadow outcomes + post-evaluation execution audit.
 datetime g_cmlLastProcessedBar = 0;
 datetime g_cmlLastExecutionDecisionBar = 0;
 long     g_cmlBarsRecorded = 0;
@@ -1322,12 +1322,10 @@ bool AccountSymbolOpenRisk(double &riskTotal, string &reason)
          return false;
       }
       double lossAtSL = MathMax(0.0, -estimated) / g_cur;
-      MqlTick riskTick;
-      double currentSpreadCost = 0.0;
-      if(SymbolInfoTick(sym, riskTick) && riskTick.ask > riskTick.bid)
-         currentSpreadCost = (riskTick.ask - riskTick.bid) * ValuePerDollarForVolume(openPrice, volume);
-      riskTotal += lossAtSL + InpCommissionPerLotUSD * volume +
-                   InpSlipReserveUSD + currentSpreadCost;
+      // OrderCalcProfit(openPrice -> stopPrice) already measures the adverse
+      // price move from the executed side of the quote. Adding current spread
+      // here would charge the spread twice. Keep commission and slippage reserve.
+      riskTotal += lossAtSL + InpCommissionPerLotUSD * volume + InpSlipReserveUSD;
    }
 
    // Pending orders also reserve account risk. Counting only their slot while
@@ -1376,13 +1374,10 @@ bool AccountSymbolOpenRisk(double &riskTotal, string &reason)
                                orderTicket);
          return false;
       }
-      MqlTick pendingRiskTick;
-      double pendingSpreadCost = 0.0;
-      if(SymbolInfoTick(sym, pendingRiskTick) && pendingRiskTick.ask > pendingRiskTick.bid)
-         pendingSpreadCost = (pendingRiskTick.ask - pendingRiskTick.bid) *
-                             ValuePerDollarForVolume(openPrice, volume);
+      // The pending entry price and its stop define the full adverse move;
+      // spread remains a separate market-quality filter, not a second risk charge.
       riskTotal += MathMax(0.0, -pendingProfit) / g_cur +
-                   InpCommissionPerLotUSD * volume + InpSlipReserveUSD + pendingSpreadCost;
+                   InpCommissionPerLotUSD * volume + InpSlipReserveUSD;
    }
    return true;
 }
@@ -1412,7 +1407,7 @@ string Session()
    return "Transisi";
 }
 
-// Session() is a descriptive label only. v5.53 does not block any weekday, hour,
+// Session() is a descriptive label only. v5.56 does not block any weekday, hour,
 // Asia/London/New York period, or weekend; only material news/risk/execution gates apply.
 //====================================================================
 // ECONOMIC NEWS INTELLIGENCE (MT5 Economic Calendar)
@@ -1878,7 +1873,7 @@ void UpdateSpreadModel(const MqlTick &tick)
 
 double WeekendRiskMultiplier()
 {
-   // v5.53: tidak ada pengurangan risiko berdasarkan hari kalender.
+   // v5.56: tidak ada pengurangan risiko berdasarkan hari kalender.
    // Spread/liquidity dinilai dari sampel pasar aktual, bukan label weekend.
    return 1.0;
 }
@@ -1918,7 +1913,7 @@ int CollectTrades(TradeRec &t[])
          ArrayResize(t, k + 1, 100);
          t[k].pid = pid;
          t[k].setup = HistoryDealGetString(d, DEAL_COMMENT);
-         StringReplace(t[k].setup, "SC553 ", "");
+         StringReplace(t[k].setup, "SC556 ", "");
          StringReplace(t[k].setup, "SC551 ", ""); // compatibility with v5.51 deals
          StringReplace(t[k].setup, "SC5 ", ""); // compatibility with legacy v5.5x deals
          t[k].opened = (datetime)HistoryDealGetInteger(d, DEAL_TIME);
@@ -2590,7 +2585,7 @@ bool BreakoutRetestReady(const int dir, const MqlRates &m5[], const MqlTick &tic
 }
 
 //====================================================================
-// CONTINUOUS MARKET LEARNING & SETUP RECORDER (CML) v5.53
+// CONTINUOUS MARKET LEARNING & SETUP RECORDER (CML) v5.56
 // M5 dataset: structural context and M5 shadow horizon.
 // M1 datasets: per-candle execution market state and per-cycle decisions.
 // - Records each closed M5 candle 24/7, including bars with no setup.
@@ -2605,8 +2600,8 @@ bool BreakoutRetestReady(const int dir, const MqlRates &m5[], const MqlTick &tic
 string CMLGVBase()
 {
    // Versioned namespace prevents v5.49 pending samples/counters from being
-   // mixed with the v5.53 adaptive thresholds and CSV schema.
-   return StringFormat("CML.v553.%I64d.%I64d.",
+   // mixed with the v5.56 adaptive thresholds and CSV schema.
+   return StringFormat("CML.v556.%I64d.%I64d.",
                        (long)AccountInfoInteger(ACCOUNT_LOGIN), InpMagic);
 }
 
@@ -2667,7 +2662,7 @@ string M1RecorderSafePrefix()
                  (c >= '0' && c <= '9') || c == '_' || c == '-');
       if(!ok) StringSetCharacter(value, i, '_');
    }
-   if(StringLen(value) < 3) value = "BTCUSDm_M1_Hybrid_v553";
+   if(StringLen(value) < 3) value = "BTCUSDm_M1_Hybrid_v556";
    return value;
 }
 
@@ -2786,8 +2781,8 @@ string CMLFileSafePrefix()
       if(!ok) StringSetCharacter(value, i, '_');
    }
    if(StringLen(value) < 3) value = "BTCUSDm_CML";
-   // Always isolate v5.53 schema, even if an old .set file still contains a v5.53/v5.51 prefix.
-   if(StringFind(value, "v553") < 0) value += "_v553";
+   // Always isolate v5.56 schema, even if an old .set file still contains a v5.56/v5.51 prefix.
+   if(StringFind(value, "v556") < 0) value += "_v556";
    return value;
 }
 
@@ -3581,8 +3576,10 @@ void CMLEvaluateSide(const int dir, const MqlRates &rates[], const MqlTick &tick
    double referenceLot = InpLot;
    double valuePerDollar = ValuePerDollarForVolume(entry, referenceLot);
    double executionCost = CostUSDForVolume(referenceLot);
-   double spreadCost = spread * valuePerDollar;
-   double totalCost = spreadCost + executionCost;
+   // Cash costs are commission and slippage reserve. The entry quote uses
+   // Ask for BUY / Bid for SELL, so the spread is already reflected in price
+   // distance and is enforced separately by spread-to-TP validation.
+   double totalCost = executionCost;
    double requiredNet = (InpMaxCostToTPPct > 0.0) ? totalCost / InpMaxCostToTPPct : 1.0e100;
    double plannedNet = MathMax(TPMinUSD(), requiredNet);
    double plannedDist = (valuePerDollar > 0.0) ? (plannedNet + totalCost) / valuePerDollar : 1.0e100;
@@ -4075,11 +4072,11 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
    if(oneLotValuePerDollar <= 0.0)
    { g_status = "Gagal menghitung nilai harga per 1 lot"; return R_RISK; }
 
-   // Size volume against the emergency hard-floor risk, including spread,
-   // commission and one-position slippage reserve.
-   double spreadCostPerLot = spread * oneLotValuePerDollar;
-   double baseRiskPerLot = MathAbs(stopProfitAtBase) / InpLot +
-                           InpCommissionPerLotUSD + spreadCostPerLot;
+   // Size volume against the emergency hard-floor loss. OrderCalcProfit from
+   // executable entry quote to hard-floor price already includes the spread
+   // through the entry-side price. Add commission and slippage once only.
+   double baseRiskPerLot = MathMax(0.0, -stopProfitAtBase) / InpLot +
+                           InpCommissionPerLotUSD;
    double availableRisk = effectiveRiskBudget - InpSlipReserveUSD;
    if(baseRiskPerLot <= 0.0 || availableRisk <= 0.0)
    { g_status = "Batas risiko tidak cukup untuk biaya/slippage minimum"; return R_RISK; }
@@ -4111,18 +4108,17 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
          g_status = "Gagal menghitung risiko hard floor minimum lot broker";
          return R_RISK;
       }
-      double minLotSpread = spread * ValuePerDollarForVolume(entry, vmin);
-      double minLotRisk = MathAbs(minLotProfit) +
-                          InpCommissionPerLotUSD * vmin +
-                          minLotSpread + InpSlipReserveUSD;
+      double minLotRisk = MathMax(0.0, -minLotProfit) +
+                          InpCommissionPerLotUSD * vmin + InpSlipReserveUSD;
       if(minLotRisk > effectiveRiskBudget + 1e-8)
       {
          double riskShortfall = minLotRisk - effectiveRiskBudget;
          double normalBudget = MaxRiskUSD();
          g_executionStage = "MIN_LOT_RISK_REJECTED";
          g_status = StringFormat(
-            "MIN_LOT_RISK_REJECTED | broker min %.4f lot butuh %.3f %s (hard-floor %.2f harga; virtual SL %.2f) | budget normal %.3f x risk-factor %.2f = %.3f %s | kurang %.3f %s | equity %.2f %s | tidak ada override risiko",
-            vmin, minLotRisk, MoneyUnit(), hardFloorDist, slDist,
+            "MIN_LOT_RISK_REJECTED | broker min %.4f lot | loss to hard-floor %.3f + commission %.3f + slippage reserve %.3f = required %.3f %s | hard-floor distance %.2f | virtual SL distance %.2f | normal budget %.3f x factor %.2f = %.3f %s | shortfall %.3f %s | equity %.2f %s",
+            vmin, MathMax(0.0, -minLotProfit), InpCommissionPerLotUSD * vmin,
+            InpSlipReserveUSD, minLotRisk, MoneyUnit(), hardFloorDist, slDist,
             normalBudget, riskFactor, effectiveRiskBudget, MoneyUnit(),
             riskShortfall, MoneyUnit(), AccountInfoDouble(ACCOUNT_EQUITY), MoneyUnit());
          CMLRecordExecutionAudit("MIN_LOT_RISK_REJECTED", g_status, tick, dir, setup);
@@ -4135,8 +4131,11 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
    double vpu = ValuePerDollar(entry);
    if(vpu <= 0.0) { g_status = "Gagal hitung nilai kontrak"; return R_RISK; }
    double executionCost = CostUSDForVolume(g_lot);
-   double spreadCost = spread * vpu;
-   double totalEntryCost = spreadCost + executionCost;
+   // Spread is validated via absolute, dynamic and spread/TP gates. Because
+   // entry uses Ask/Bid and target/stop are measured from that executable side,
+   // do not deduct its cash equivalent a second time.
+   double spreadEquivalent = spread * vpu; // diagnostic only; not added to risk/TP costs
+   double totalEntryCost = executionCost;
 
    double costRequiredNet = totalEntryCost / InpMaxCostToTPPct;
    if(costRequiredNet > TPMaxUSD())
@@ -4150,7 +4149,7 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
    double hardFloorProfit = 0.0;
    if(!OrderCalcProfit(type, sym, g_lot, entry, riskStop, hardFloorProfit))
    { g_status = "Gagal verifikasi ulang risiko hard floor"; return R_RISK; }
-   double risk = MathAbs(hardFloorProfit) + totalEntryCost;
+   double risk = MathMax(0.0, -hardFloorProfit) + totalEntryCost;
    if(risk > effectiveRiskBudget + 1e-8)
    {
       g_status = StringFormat("Risiko sampai hard floor %.3f %s melewati budget mode %.3f %s",
@@ -4254,8 +4253,8 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
    g_executionStage = "ORDER_SENT";
    CMLRecordExecutionAudit("ORDER_SENT", StringFormat("%s %s lot %.4f", dir > 0 ? "BUY" : "SELL", setup, g_lot),
                            tick, dir, setup);
-   bool ok = (dir > 0) ? trade.Buy(g_lot, sym, 0.0, brokerSL, tp, "SC553 " + setup)
-                       : trade.Sell(g_lot, sym, 0.0, brokerSL, tp, "SC553 " + setup);
+   bool ok = (dir > 0) ? trade.Buy(g_lot, sym, 0.0, brokerSL, tp, "SC556 " + setup)
+                       : trade.Sell(g_lot, sym, 0.0, brokerSL, tp, "SC556 " + setup);
    uint rc = trade.ResultRetcode();
    if(!ok || (rc != TRADE_RETCODE_DONE && rc != TRADE_RETCODE_DONE_PARTIAL && rc != TRADE_RETCODE_PLACED))
    {
@@ -4305,9 +4304,9 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
       "Target placement: %s\n"
       "SL visibility   : %s\n"
       "Lot             : %.3f\n"
-      "Spread          : %.3f (biaya %.3f %s)\n"
+      "Spread          : %.3f (filter spread/TP aktif; ekuivalen %.3f %s, tidak dihitung dua kali)\n"
       "Komisi+slip     : %.3f %s\n"
-      "Total biaya     : %.3f %s\n"
+      "Total biaya tunai: %.3f %s\n"
       "Bias M5/M15     : %d/100 | M5 %.2f | M15 %.2f | H1 %.2f\n"
       "Relative volume : %.2fx\n"
       "Mode            : %s\n"
@@ -4324,7 +4323,7 @@ int Execute(int dir, const string setup, double extreme, const MqlTick &tick)
       Px(hardFloorSL), hardFloorMultiplier, Px(tp), tpNet, MoneyUnit(),
       adaptiveTarget ? "ADAPTIVE BEFORE M15 SWING" : "STANDARD TP",
       hybridFloor ? "VIRTUAL PRIMARY + BROKER HARD FLOOR" : (InpStealthSL ? "VIRTUAL ONLY (terminal must stay online)" : "HARD BROKER SL"),
-      g_lot, eventTick.ask - eventTick.bid, spreadCost, MoneyUnit(),
+      g_lot, eventTick.ask - eventTick.bid, spreadEquivalent, MoneyUnit(),
       executionCost, MoneyUnit(), totalEntryCost, MoneyUnit(),
       g_bias, g_tf[1].score, g_tf[2].score, g_tf[3].score,
       g_signalRelativeVolume, StringFormat("%s | unified risk x%.2f (H1 %.2f / M15 %.2f / CML %.2f / ADX+transition %.2f)",
@@ -5971,7 +5970,7 @@ string BuildReport()
    ArraySetAsSeries(lastM5, true);
    bool hasM5 = (CopyRates(sym, PERIOD_M5, 1, 1, lastM5) == 1);
 
-   string s = "🧠 <b>BTCUSDm | CONTINUOUS INTELLIGENCE v5.53</b>\n";
+   string s = "🧠 <b>BTCUSDm | CONTINUOUS INTELLIGENCE v5.56</b>\n";
    s += "🕒 " + TimeToString(ToLocal(TimeCurrent()), TIME_DATE|TIME_MINUTES) +
         " | Label sesi: " + Session() + " (informasi saja)\n";
    s += StringFormat("💰 Harga %s | Bid %s | Ask %s | Spread %.2f USD\n",
@@ -6054,7 +6053,7 @@ string BuildReport()
 
 string BuildLearningReport()
 {
-   string s = "🧠 <b>BTCUSDm | CONTINUOUS MARKET LEARNING v5.53</b>\n";
+   string s = "🧠 <b>BTCUSDm | CONTINUOUS MARKET LEARNING v5.56</b>\n";
    s += BuildCMLReport(true);
    s += "\n📚 <b>SETUP RELIABILITY / ADAPTIVE RISK</b>\n";
    s += HtmlSafe(CMLBuildReliabilitySummary());
@@ -6077,7 +6076,7 @@ string BuildReportDetails()
 
 void SendReport()
 {
-   TgChart(StringFormat("BTCUSDm v5.53 | M1 entry / M5 structure | M5/M15 %d/100 | News %s",
+   TgChart(StringFormat("BTCUSDm v5.56 | M1 entry / M5 structure | M5/M15 %d/100 | News %s",
                         g_fastBias, g_newsBlocked ? "BLOCKED" : "CLEAR"));
    TgText(BuildReport());
    TgText(BuildLearningReport());
@@ -6207,12 +6206,15 @@ void ArrowMarketOrder(const int dir)
       return;
    }
 
-   double spreadCost = spread * vpu;
+   double spreadEquivalent = spread * vpu; // diagnostic only; spread is already reflected in executable entry price
    double executionCost = CostUSDForVolume(g_lot);
-   double totalCost = spreadCost + executionCost;
-   double estimatedRisk = MathAbs(hardFloorProfit) / g_cur + totalCost;
-   double riskBudget = MaxRiskUSD() * (countertrend ? InpCountertrendRiskFactor : 1.0) *
-                       (m15SoftCounter ? InpM15CounterRiskFactor : 1.0);
+   double totalCost = executionCost;
+   double estimatedRisk = MathMax(0.0, -hardFloorProfit) / g_cur + totalCost;
+   // Keep arrow/manual orders on the same coordinated discount model as
+   // automatic execution: apply the strongest active discount, not stacked products.
+   double arrowH1RiskFactor = countertrend ? InpCountertrendRiskFactor : 1.0;
+   double arrowM15RiskFactor = m15SoftCounter ? InpM15CounterRiskFactor : 1.0;
+   double riskBudget = MaxRiskUSD() * MathMin(arrowH1RiskFactor, arrowM15RiskFactor);
    double openRisk = 0.0;
    string openRiskReason = "";
    double accountBudget = AccountSymbolRiskLimitUSD();
@@ -6224,7 +6226,7 @@ void ArrowMarketOrder(const int dir)
    }
    if(estimatedRisk > riskBudget || (accountBudget > 0.0 && openRisk + estimatedRisk > accountBudget))
    {
-      g_status = StringFormat("Arrow ditahan: risiko hard-floor %.2f USD; budget posisi %.2f; risiko akun %.2f/%.2f USD",
+      g_status = StringFormat("Arrow ditahan: risiko hard-floor+komisi+slippage %.2f USD; budget posisi %.2f; risiko akun %.2f/%.2f USD (spread tetap diperiksa terpisah)",
                               estimatedRisk, riskBudget, openRisk, accountBudget);
       Queue("⚠️ <b>ARROW ORDER DITAHAN</b>\n" + HtmlSafe(g_status));
       return;
@@ -6504,7 +6506,7 @@ void RenderPanelCanvas()
    int renderFontSize = MathMax(7, MathMin(14, InpPanelFontSize));
    g_infoCanvas.FontSet("Consolas", -10 * renderFontSize);
    g_infoCanvas.TextOut(11, 7,
-      StringFormat("BTCUSDm EA v5.53  |  M1 EXECUTION / M5 STRUCTURE  |  HALAMAN %d/%d", g_panelPage + 1, totalPages),
+      StringFormat("BTCUSDm EA v5.56  |  M1 EXECUTION / M5 STRUCTURE  |  HALAMAN %d/%d", g_panelPage + 1, totalPages),
       ColorToARGB(clrWhite, 255));
 
    int first = g_panelPage * g_panelRowsPerPage;
@@ -6602,7 +6604,7 @@ void UpdateChart()
       Line("SC5_SUP", g_tf[2].swingLo, clrLimeGreen, "Support M15");
       Line("SC5_RES", g_tf[2].swingHi, clrTomato, "Resisten M15");
    }
-   string panel = StringFormat("BTCUSDm v5.53 | ADAPTIVE CML 24/7 | %s\nBias pendek: %s (%d)\nFast M5/M15: %d/100 | Mode: %s\n"
+   string panel = StringFormat("BTCUSDm v5.56 | ADAPTIVE CML 24/7 | %s\nBias pendek: %s (%d)\nFast M5/M15: %d/100 | Mode: %s\n"
                                "Menengah: %s | Panjang: %s\nATR M5: %.2f | ATR M1 diag: %.2f | Spread: %.2f\nStatus: %s\n",
                                sym, DirText(g_bias), g_bias, g_fastBias,
                                g_entryCountertrend ? "COUNTERTREND" : "NORMAL",
@@ -7438,7 +7440,7 @@ int OnInit()
    if(InpTgEnable && !TgReady() && !MQLInfoInteger(MQL_TESTER))
       Print("Telegram belum aktif: isi token dan chat ID di Inputs");
    Queue(StringFormat(
-      "🚀 <b>BTCUSDm v5.53 | M1 PRIMARY EXECUTION + M5 STRUCTURE + M15/H1 CONTEXT + HYBRID HARD FLOOR aktif</b> di %s\n"
+      "🚀 <b>BTCUSDm v5.56 | M1 PRIMARY EXECUTION + M5 STRUCTURE + M15/H1 CONTEXT + HYBRID HARD FLOOR aktif</b> di %s\n"
       "Chart TF: M1 | Signal: closed M1 candle | Structure: closed M5 | Context: M15/H1 | Akun: %s | Lot: %.2f lot | Contract: %.2f\n"
       "Engines: M1 primary (pullback/breakout/sweep/momentum) + M5 structural fallback | M1 transition: %s (M5 cap %.2f / M15 %.2f / H1 %.2f / risk x%.2f)\n"
       "M15 neutral band: -%.2f | ADX hard/normal: %.1f/%.1f\n"
