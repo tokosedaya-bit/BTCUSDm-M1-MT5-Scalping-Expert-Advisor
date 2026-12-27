@@ -1,13 +1,11 @@
 #property strict
 //+------------------------------------------------------------------+
 //| BTCUSDm M1 Trading System                                        |
-//| Release 5.55                                                     |
 //| Modules: M1 execution, market workspace, telemetry, journal,    |
 //|          microstructure, Aurum SMC and optional ORB              |
 //| Execution rules are inherited from the EABTCUSDm M1 baseline.   |
 //+------------------------------------------------------------------+
-#property version   "5.55"
-#property description "BTCUSDm Exness Standard USD M1 Scalper v5.55 | Market Dashboard | M1 Recorder | SMC | ORB"
+#property description "BTCUSDm M1 Scalping Expert Advisor for MetaTrader 5 | Market Dashboard | M1 Recorder | SMC | ORB"
 
 #include <Trade/Trade.mqh>
 #include <Canvas\Canvas.mqh>
@@ -3342,7 +3340,7 @@ int OnInit()
    if(InpTgEnable && !TgReady() && !MQLInfoInteger(MQL_TESTER))
       Print("Telegram belum aktif: isi token dan chat ID di Inputs");
    Queue(StringFormat(
-      "🚀 <b>Scalper BTC M1 v5.55 aktif</b> di %s\n"
+      "🚀 <b>BTCUSDm M1 Scalping Expert Advisor aktif</b> di %s\n"
       "Akun: %s | Lot: %.2f lot | Contract: %.2f\n"
       "Daily loss cap: NONE | Daily scalping trade cap: NONE\n"
       "Closed positions: %d | Win rate: %.2f%%\n"

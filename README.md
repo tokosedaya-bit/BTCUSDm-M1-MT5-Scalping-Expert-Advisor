@@ -1,16 +1,39 @@
-# BTCUSDm M1 Scalper — Build 5.55
+# BTCUSDm M1 Scalping Expert Advisor for MetaTrader 5
 
-**Paket:** `BTCUSDm_M1_Scalper_v5.55_Market_Dashboard.mq5`  
-**Platform:** MetaTrader 5 / MQL5  
-**Simbol yang didukung:** `BTCUSDm`  
-**Chart kerja:** `M1`  
-**Basis strategi:** `EABTCUSDm.mq5` yang diberikan sebagai source utama.
+[![MetaTrader 5](https://img.shields.io/badge/Platform-MetaTrader%205-blue)](https://www.metatrader5.com/)
+[![Language](https://img.shields.io/badge/Language-MQL5-orange)](https://www.mql5.com/en/docs)
+[![License](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
+
+Expert Advisor (EA) **MQL5** untuk trading BTCUSDm dengan strategi scalping pada timeframe **M1** di **MetaTrader 5 (MT5)**. Repositori ini menyediakan source code lengkap, dokumentasi konfigurasi, panel market, pencatatan trading, serta modul analitik untuk pengujian dan penggunaan yang terkontrol.
+
+**File utama:** `BTCUSDmM1.mq5`
+
+**Platform:** MetaTrader 5 / MQL5 Expert Advisor
+
+**Instrument:** `BTCUSDm`
+
+**Timeframe:** `M1` (one-minute chart)
+**Tipe:** Scalping Expert Advisor / automated trading bot
+
+## Fitur utama
+
+- Mesin entry scalping pada chart BTCUSDm M1.
+- Filter gate, setup BUY/SELL, EMA, RSI, ATR, dan analisis multi-timeframe.
+- Manajemen posisi, break-even, trailing stop, batas waktu posisi, dan deteksi spike.
+- Dashboard chart berhalaman untuk indikator, bias, gate, posisi, performa, dan analitik market.
+- Pencatatan CSV untuk candle M1, kandidat setup, keputusan entry, dan jurnal transaksi.
+- Dukungan Telegram, volume profile, footprint proxy, DOM/market analytics, AURUM SMC, dan ORB.
+- Kompatibel dengan workflow source build dan pengujian di Strategy Tester MetaTrader 5.
+
+## Kata kunci pencarian
+
+`MetaTrader 5 Expert Advisor` · `MT5 EA` · `MQL5 scalping bot` · `BTCUSDm M1` · `Bitcoin scalping EA` · `BTCUSDm automated trading` · `MetaTrader 5 Bitcoin Expert Advisor`
 
 ---
 
-## 1. Tujuan build 5.55
+## 1. Tujuan project
 
-Build ini mempertahankan mesin trading M1 dari source `EABTCUSDm.mq5`, lalu menambahkan lapisan tampilan dan pencatatan agar aktivitas EA lebih mudah dipantau.
+Project ini mempertahankan mesin trading M1 dari source EA dasar, lalu menambahkan lapisan tampilan dan pencatatan agar aktivitas EA lebih mudah dipantau dan diuji.
 
 Pemisahan modulnya adalah sebagai berikut:
 
@@ -118,7 +141,7 @@ Manajemen posisi:
 - Jarak trailing mengikuti `InpTrailGap`.
 - `InpMaxHoldMin` menentukan batas umur posisi. Nilai 0 menonaktifkan batas waktu tersebut.
 
-Build ini tidak menambahkan lot otomatis, tidak mengganti metode SL M1, dan tidak menerapkan risk model v5.52 pada mesin entry. Batas dan formula tetap mengikuti source dasar.
+Versi ini tidak menambahkan lot otomatis, tidak mengganti metode SL M1, dan tidak menerapkan risk model lama pada mesin entry. Batas dan formula tetap mengikuti source dasar.
 
 ## 5. Workspace informasi pada chart
 
@@ -412,7 +435,7 @@ Nilai pada tabel di bawah merupakan default yang ditulis di source hasil build. 
 1. Buka MetaTrader 5.
 2. Pilih **File → Open Data Folder**.
 3. Masuk ke `MQL5/Experts/`.
-4. Salin `BTCUSDm_M1_Scalper_v5.55_Market_Dashboard.mq5` ke folder tersebut.
+4. Salin `BTCUSDmM1.mq5` ke folder tersebut.
 5. Buka MetaEditor, lalu buka file EA dan tekan **Compile**.
 6. Kembali ke MT5 dan refresh Navigator → Expert Advisors.
 7. Buka chart `BTCUSDm`, ubah timeframe ke **M1**, lalu pasang EA.
@@ -431,9 +454,9 @@ Nilai pada tabel di bawah merupakan default yang ditulis di source hasil build. 
 - Periksa file Decisions untuk mengetahui tahap yang paling sering menolak kandidat.
 - Jangan menganggap kandidat di Candidates sebagai peluang yang pasti dapat dieksekusi.
 
-## 13. Status validasi build
+## 13. Status validasi source
 
-Pemeriksaan statis yang dilakukan pada file hasil build:
+Pemeriksaan statis yang dilakukan pada source project:
 
 - Fungsi `Gate()`, `Execute()`, dan `TryEntry()` identik dengan fungsi pada source `EABTCUSDm.mq5` yang diberikan.
 - Tidak ada nama input duplikat.
@@ -446,7 +469,7 @@ Pemeriksaan statis yang dilakukan pada file hasil build:
 
 ---
 
-**Catatan rilis:** Build 5.55 menambahkan workspace chart, pencatatan market M1, pencatatan kandidat BUY/SELL, dan audit keputusan. Mesin entry tetap mengikuti source M1 dasar.
+**Ringkasan project:** Project ini menyediakan workspace chart, pencatatan market M1, pencatatan kandidat BUY/SELL, dan audit keputusan. Mesin entry tetap mengikuti source M1 dasar.
 
 ---
 
